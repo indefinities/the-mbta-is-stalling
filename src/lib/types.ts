@@ -2,8 +2,14 @@
 
 export type Stop = {
   stop_name: string;
-  /** Seconds */
+  /** Average seconds trains stood at this stop. */
   avg_wait_time: number;
+  /**
+   * Average seconds trains spent travelling to this stop from the one before it on the line.
+   * Null at the first stop, and wherever the data has no run between the two (the stops either
+   * side of a Green or Red Line branch, which no train runs between).
+   */
+  avg_travel_time: number | null;
 };
 
 /** A subway line, from the MBTA V3 /lines endpoint. */

@@ -19,9 +19,11 @@ const MONTHS = 3;
 const FINAL_AFTER_DAYS = 3;
 /** Holds longer than this (a train taken out of service at a station) aren't waiting. */
 const MAX_DWELL_SECONDS = 15 * 60;
+/** Longer than this between two stations isn't a normal run (a train held in a tunnel, say). */
+const MAX_TRAVEL_SECONDS = 30 * 60;
 const CONCURRENCY = 6;
 /** Bump when the summaries' shape changes, to rebuild the cached ones. */
-const FORMAT = 1;
+const FORMAT = 2;
 
 const pad = (n) => String(n).padStart(2, "0");
 const iso = (d) => `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
@@ -62,6 +64,8 @@ const num = (v) => (v == null ? null : Number(v));
 /**
  * One day's rows → what the site needs, per `${routeId}|${directionId}`:
  *  - waits: seconds stood at each station (by parent_station), as [total, count];
+ *  - travels: seconds spent moving from one station to the next, keyed "from>to" by
+ *    parent_station, as [total, count];
  *  - runs: each trip as [first station, last station, stops, seconds from leaving the first
  *    station to reaching the last, scheduled seconds for the same stretch or null].
  * Trips that carry no passengers (NONREV) are left out.
@@ -77,6 +81,7 @@ function summarize(rows) {
   }
 
   const waits = {};
+  const travels = {};
   const runs = {};
   for (const trip of trips.values()) {
     trip.sort((a, b) => a.stop_sequence - b.stop_sequence);
@@ -88,6 +93,21 @@ function summarize(rows) {
       const station = ((waits[group] ??= {})[row.parent_station] ??= [0, 0]);
       station[0] += dwell;
       station[1] += 1;
+    }
+
+    // Moving time into each station: move_timestamp is when the train set off toward that
+    // station, so the station before it in the trip is where it set off from. Keyed by the pair
+    // because a station can be reached from more than one (the Red Line branches meet at JFK).
+    for (let i = 1; i < trip.length; i++) {
+      const started = num(trip[i].move_timestamp);
+      const arrived = num(trip[i].stop_timestamp);
+      if (started === null || arrived === null) continue;
+      const time = arrived - started;
+      if (time <= 0 || time > MAX_TRAVEL_SECONDS) continue;
+      const key = `${trip[i - 1].parent_station}>${trip[i].parent_station}`;
+      const segment = ((travels[group] ??= {})[key] ??= [0, 0]);
+      segment[0] += time;
+      segment[1] += 1;
     }
 
     // The trip starts when the train leaves its first station, which is when it began moving
@@ -110,7 +130,7 @@ function summarize(rows) {
       scheduled !== null && scheduled > 0 ? scheduled : null,
     ]);
   }
-  return { waits, runs };
+  return { waits, travels, runs };
 }
 
 async function download(date) {

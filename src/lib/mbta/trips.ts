@@ -12,6 +12,8 @@ export type DaySummary = {
   missing?: boolean;
   /** Per `${routeId}|${directionId}`, per station ID: [total seconds stood, times stopped]. */
   waits?: Record<string, Record<string, [number, number]>>;
+  /** Per `${routeId}|${directionId}`, per `${fromStationId}>${toStationId}`: [total seconds moving, times run]. */
+  travels?: Record<string, Record<string, [number, number]>>;
   /** Per `${routeId}|${directionId}`, each trip: [first station, last station, stops, seconds, scheduled seconds]. */
   runs?: Record<string, [string, string, number, number, number | null][]>;
 };
@@ -50,9 +52,17 @@ export function groupTrips(days: DaySummary[], ref: ReferenceData): TripData {
           unknownStations.add(stationId);
           continue;
         }
-        stops.push({ stop_name: name, avg_wait_time: Math.trunc(sum / count) });
+        stops.push({ stop_name: name, avg_wait_time: Math.trunc(sum / count), avg_travel_time: null });
       }
       if (stops.length === 0) continue;
+
+      // Moving time between two stations, by name, so it can be matched to the stops in order.
+      const travelTimes = new Map<string, number>();
+      for (const [segment, [sum, count]] of Object.entries(day.travels?.[group] ?? {})) {
+        const [from, to] = segment.split(">").map((id) => ref.stationNames.get(id));
+        if (from === undefined || to === undefined) continue;
+        travelTimes.set(`${from}>${to}`, Math.trunc(sum / count));
+      }
 
       // Trip time: the average over the day's trips that ran a whole typical route, so every
       // trip counted covers the same stops (a day with a shuttle bus replacing part of the line
@@ -72,7 +82,7 @@ export function groupTrips(days: DaySummary[], ref: ReferenceData): TripData {
         total_trip_time: mean(full.map((run) => run[3])),
         scheduled_trip_time: mean(full.flatMap((run) => (run[4] === null ? [] : [run[4]]))),
         trip_count: full.length,
-        stops: sortStops(stops, ref.patterns.get(routeId) ?? [], directionId),
+        stops: withTravelTimes(sortStops(stops, ref.patterns.get(routeId) ?? [], directionId), travelTimes),
       });
     }
   }
@@ -89,6 +99,18 @@ export function groupTrips(days: DaySummary[], ref: ReferenceData): TripData {
       compare(a.start_date, b.start_date),
   );
   return { trips, dates: [...dates].sort() };
+}
+
+/**
+ * Fills in how long trains took to travel to each stop from the one before it, now that the
+ * stops are in travel order. Stops the day's trips never ran between keep null: the trains that
+ * ran this route that day didn't make that hop, so there is no time to show.
+ */
+function withTravelTimes(stops: Stop[], travelTimes: Map<string, number>): Stop[] {
+  return stops.map((stop, i) => ({
+    ...stop,
+    avg_travel_time: i === 0 ? null : (travelTimes.get(`${stops[i - 1].stop_name}>${stop.stop_name}`) ?? null),
+  }));
 }
 
 /**

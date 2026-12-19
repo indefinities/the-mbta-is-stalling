@@ -1,7 +1,8 @@
 import OneLine from "./viz/OneLine";
-import StopWaits from "./viz/StopWaits";
+import StopTimes from "./viz/StopTimes";
 import DirectionToggle from "./tools/DirectionToggle";
 import LineSelect from "./tools/LineSelect";
+import StopMetricSelect from "./tools/StopMetric";
 import Week from "./tools/Week";
 
 import { formatDuration, formatServiceDate } from "@/lib/format";
@@ -76,6 +77,7 @@ export default async function Visualization({ routeId, directionId, date }: Visu
             route={route}
             directionId={select.direction_id}
           />
+          <StopMetricSelect />
         </div>
       </div>
 
@@ -96,16 +98,7 @@ export default async function Visualization({ routeId, directionId, date }: Visu
         <strong className="font-semibold text-ink">{formatDuration(waitTime)}</strong> in all.
       </p>
 
-      <figure className="mx-auto mt-32 max-w-2xl">
-        <figcaption className="mb-12 text-center">
-          <p className="kicker">Stop by stop</p>
-          <h3 className="display mt-3 text-[clamp(2.25rem,5vw,3.5rem)]">Time stood at each stop</h3>
-          <p className="mx-auto mt-3 max-w-sm text-sm leading-relaxed text-muted-ink">
-            The average time a train spent stopped at each station that day.
-          </p>
-        </figcaption>
-        <StopWaits color={color} stops={stops} />
-      </figure>
+      <StopTimes color={color} stops={stops} />
 
       <figure className="mx-auto mt-32 max-w-2xl">
         <figcaption className="mb-12 text-center">

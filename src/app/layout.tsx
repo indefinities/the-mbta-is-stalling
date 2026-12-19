@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Geist_Mono, Inter, Instrument_Serif } from "next/font/google";
+import { StopMetricProvider } from "@/components/tools/StopMetric";
 import "./globals.css";
 
 // Inter for text, a light italic serif for display headings, a mono face for times.
@@ -20,7 +21,10 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="en" className={`${inter.variable} ${serif.variable} ${mono.variable}`}>
-      <body>{children}</body>
+      {/* Here, not in the page: it keeps what the stop-by-stop chart shows across navigations. */}
+      <body>
+        <StopMetricProvider>{children}</StopMetricProvider>
+      </body>
     </html>
   );
 }
