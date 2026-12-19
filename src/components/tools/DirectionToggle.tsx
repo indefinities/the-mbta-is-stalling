@@ -28,7 +28,9 @@ export default function DirectionToggle({ route, directionId, date }: DirectionT
   const flip = () =>
     startTransition(() => {
       setShown(other);
-      router.push(pagePath(route, other, date));
+      // scroll: false keeps the charts where they are; the toolbar would otherwise scroll out
+      // of view, since Next.js jumps to the top of the page on every navigation by default.
+      router.push(pagePath(route, other, date), { scroll: false });
     });
 
   return (

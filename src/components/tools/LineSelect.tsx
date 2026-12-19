@@ -32,7 +32,9 @@ export default function LineSelect({ lines, datesByRoute, routeId, directionId, 
     startTransition(() => {
       setShownRoute(id);
       const route = lines.flatMap((line) => line.routes).find((r) => r.id === id)!;
-      router.push(pagePath(route, directionId, closestDate(datesByRoute[id], date)));
+      // scroll: false keeps the charts where they are; the toolbar would otherwise scroll out
+      // of view, since Next.js jumps to the top of the page on every navigation by default.
+      router.push(pagePath(route, directionId, closestDate(datesByRoute[id], date)), { scroll: false });
     });
   };
 

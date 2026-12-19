@@ -36,7 +36,9 @@ export default function Week({ data, selected, route, directionId }: WeekProps) 
     const serviceDate = fromLocalDate(date);
     startTransition(() => {
       setShownDate(serviceDate);
-      router.push(pagePath(route, directionId, serviceDate));
+      // scroll: false keeps the charts where they are; the toolbar would otherwise scroll out
+      // of view, since Next.js jumps to the top of the page on every navigation by default.
+      router.push(pagePath(route, directionId, serviceDate), { scroll: false });
     });
   };
 
