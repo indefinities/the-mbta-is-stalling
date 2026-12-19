@@ -8,9 +8,14 @@ pnpm-debug.log*
 lerna-debug.log*
 
 node_modules
-dist
-dist-ssr
 *.local
+
+# Next.js
+/.next/
+/out/
+next-env.d.ts
+*.tsbuildinfo
+.vercel
 
 # Editor directories and files
 .vscode
@@ -22,3 +27,12 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Local environment variables (e.g. MBTA_API_KEY)
+.env*.local
+
+# Browser test screenshots and logs
+.playwright-mcp/
+
+# Downloaded MBTA performance data (scripts/fetch-lamp.mjs)
+.cache/

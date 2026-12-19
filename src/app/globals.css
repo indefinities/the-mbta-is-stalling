@@ -1,0 +1,101 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/*
+ * A quiet gallery palette: flat grey paper, warm near-black ink, a muted warm grey for
+ * secondary text. The only color comes from the subway lines in the charts (src/lib/lines.ts).
+ */
+:root {
+  --paper: #eeeeee;
+  --ink: #1d1812;
+  --muted-ink: #524d46;
+  --wash: rgb(0 0 0 / 0.08);
+  --hairline: rgb(29 24 18 / 0.14);
+
+  --background: var(--paper);
+  --foreground: var(--ink);
+  --card: #f6f6f6;
+  --card-foreground: var(--ink);
+  --popover: #f6f6f6;
+  --popover-foreground: var(--ink);
+  --primary: #000000;
+  --primary-foreground: #ffffff;
+  --secondary: var(--wash);
+  --secondary-foreground: var(--ink);
+  --muted: var(--wash);
+  --muted-foreground: var(--muted-ink);
+  --accent: var(--wash);
+  --accent-foreground: var(--ink);
+  --destructive: #da291c;
+  --border: var(--hairline);
+  --input: var(--hairline);
+  --ring: var(--muted-ink);
+  --radius: 0.5rem;
+}
+
+@theme inline {
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-heading: var(--font-instrument-serif), ui-serif, Georgia, serif;
+  --font-serif: var(--font-instrument-serif), ui-serif, Georgia, serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
+  --color-paper: var(--paper);
+  --color-ink: var(--ink);
+  --color-muted-ink: var(--muted-ink);
+  --color-wash: var(--wash);
+  --color-hairline: var(--hairline);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --color-foreground: var(--foreground);
+  --color-background: var(--background);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html {
+    @apply font-sans antialiased;
+  }
+  body {
+    @apply bg-background text-foreground;
+  }
+}
+
+@layer components {
+  /* The small uppercase line that names what a heading is about. */
+  .kicker {
+    @apply text-xs font-semibold tracking-normal uppercase;
+  }
+  /* Display headings: a light italic serif, set large and tight. */
+  .display {
+    @apply font-serif font-normal italic tracking-[-0.02em] leading-[1.02];
+  }
+}
+
+/* Bars ease to their new length when another day is picked. */
+@media (prefers-reduced-motion: no-preference) {
+  .bar-grow {
+    transition: width 400ms cubic-bezier(0.2, 0.7, 0.2, 1);
+  }
+}

@@ -1,35 +1,29 @@
-name: "retrieve and filter data"
+name: "retrieve data"
 on:
   workflow_dispatch:
   # schedule:
   #   - cron: '0 0 * * *' # Runs workflow at 12:00am every day
 jobs:
-  # updates the local CSV file
+  # Appends the latest trip updates snapshot to the history in src/lib/data/trip_updates.json.
+  # The site groups the history into trips during `next build` (src/lib/mbta/data.ts).
   update-json:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
       - name: Download updated trip updates file
-        run: pwd && curl "https://cdn.mbta.com/realtime/TripUpdates_enhanced.json" > ./src/lib/data/new_trip_updates.json
-      # https://github.com/actions/setup-python
-      - name: "Use Python"
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - name: Install Python dependencies
-        run: python -m pip install --upgrade pip pandas
-      - name: Print working directory and list files in src/lib
-        run: pwd && ls -la ./src/lib
-      - name: Run Python script
-        working-directory: ./src/lib
-        run: python parse-data.py
+        run: curl -fsS "https://cdn.mbta.com/realtime/TripUpdates_enhanced.json" > ./src/lib/data/new_trip_updates.json
+      - name: Append new trip updates to the history
+        working-directory: ./src/lib/data
+        run: |
+          jq -c --slurpfile new new_trip_updates.json '{entity: (.entity + $new[0].entity)}' trip_updates.json > trip_updates.tmp.json
+          mv trip_updates.tmp.json trip_updates.json
       - name: Set Git Config
         run: git config user.name 'github-actions[bot]' &&
             git config user.email 'github-actions[bot]@users.noreply.github.com'
       - name: Push updated file onto main branch
         run: git add .
       - name: Git commit if there are new changes
-        run: git commit -m "Updating and parsing data."
+        run: git commit -m "Updating trip data."
       - name: Push to origin/main
         run: git push
