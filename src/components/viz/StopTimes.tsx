@@ -69,7 +69,8 @@ export default function StopTimes({ color, stops }: StopTimesProps) {
               key={`${i}-${stop.stop_name}`}
               className="grid h-(--row) grid-cols-[8rem_1.5rem_1fr] items-center sm:grid-cols-[11rem_1.5rem_1fr]"
             >
-              <span title={stop.stop_name} className={`truncate pr-3 text-right ${isEnd ? "font-semibold" : "text-muted-ink"}`}>
+              {/* Wraps onto a second line rather than being cut off on a narrow phone. */}
+              <span className={`pr-3 text-right leading-tight text-balance ${isEnd ? "font-semibold" : "text-muted-ink"}`}>
                 {stop.stop_name}
               </span>
 

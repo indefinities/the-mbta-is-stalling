@@ -37,7 +37,8 @@ export default function DirectionToggle({ route, directionId, date }: DirectionT
     <Button
       onClick={flip}
       aria-busy={isPending}
-      aria-label={`Reverse direction: show ${route.directions[other].toLowerCase()}bound trains`}
+      // Starts with the words on the button, so voice control ("click Southbound") finds it (WCAG 2.5.3).
+      aria-label={`${route.directions[shown]}bound: reverse to show ${route.directions[other].toLowerCase()}bound trains`}
       className="h-auto gap-2.5 rounded-full border-0 bg-wash px-5 py-3 text-xs font-semibold text-ink uppercase backdrop-blur-md hover:bg-ink/12"
     >
       <ArrowLeftRightIcon className="size-3.5 opacity-70" aria-hidden />

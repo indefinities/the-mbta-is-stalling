@@ -101,6 +101,14 @@ function DayCalendar({
       startMonth={toLocalDate(first)}
       endMonth={toLocalDate(last)}
       disabled={(date) => !available.has(fromLocalDate(date))}
+      // "Monday, November 30, 2026" rather than the default "…November 30th…": a day's name has
+      // to contain the number it shows ("30"), so voice control can pick it (WCAG 2.5.3).
+      labels={{
+        labelDayButton: (date, modifiers) =>
+          formatServiceDate(fromLocalDate(date)) +
+          (modifiers.selected ? ", shown" : "") +
+          (modifiers.disabled ? ", no data" : ""),
+      }}
       className="[--cell-size:--spacing(9)]"
     />
   );
