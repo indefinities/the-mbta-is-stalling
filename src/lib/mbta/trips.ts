@@ -1,4 +1,4 @@
-import type { Stop, Trip } from "@/lib/types";
+import type { Line, Stop, Trip } from "@/lib/types";
 import type { RouteDirections, RoutePattern } from "./api";
 
 // Turns the daily performance summaries (scripts/fetch-lamp.mjs) into one Trip per route,
@@ -16,6 +16,8 @@ export type DaySummary = {
   travels?: Record<string, Record<string, [number, number]>>;
   /** Per `${routeId}|${directionId}`, each trip: [first station, last station, stops, seconds, scheduled seconds]. */
   runs?: Record<string, [string, string, number, number, number | null][]>;
+  /** Per `${routeId}|${directionId}`, per terminal station ID: the waits and travels of the trains that ran out to it. */
+  branches?: Record<string, Record<string, { waits: Record<string, [number, number]>; travels: Record<string, [number, number]> }>>;
 };
 
 export type ReferenceData = {
@@ -25,7 +27,50 @@ export type ReferenceData = {
   stationNames: Map<string, string>;
   /** Per route, its route patterns (station names in direction-0 order). */
   patterns: Map<string, RoutePattern[]>;
+  /** Per forking route, its branches (see splitBranches); trips are grouped per branch. */
+  branches: Map<string, Branch[]>;
 };
+
+/** One branch of a route that forks, e.g. Red's Ashmont branch. */
+export type Branch = {
+  /** e.g. "Red-Ashmont" */
+  id: string;
+  pattern: RoutePattern;
+};
+
+/**
+ * Splits routes that fork (Red has two typical patterns, one per branch) into one route per
+ * branch, "Red" → "Red-Ashmont" and "Red-Braintree", each its own entry in the line. Other
+ * routes are left as they are.
+ */
+export function splitBranches(
+  lines: Line[],
+  routes: Map<string, RouteDirections>,
+  patterns: Map<string, RoutePattern[]>,
+): { lines: Line[]; routes: Map<string, RouteDirections>; branches: Map<string, Branch[]> } {
+  const branches = new Map<string, Branch[]>();
+  const allRoutes = new Map(routes);
+  for (const [routeId, directions] of routes) {
+    const typical = (patterns.get(routeId) ?? []).filter((p) => p.typicality === 1);
+    if (typical.length < 2) continue;
+    const list = typical.map((pattern) => ({ id: `${routeId}-${pattern.stops.at(-1)}`, pattern }));
+    branches.set(routeId, list);
+    for (const { id, pattern } of list) {
+      // Direction 0 heads out to the branch's end; the other direction is unchanged.
+      allRoutes.set(id, { names: directions.names, destinations: [pattern.stops.at(-1)!, ...directions.destinations.slice(1)] });
+    }
+  }
+
+  const splitLines = lines.map((line) => ({
+    ...line,
+    routes: line.routes.flatMap((route) => {
+      const list = branches.get(route.id);
+      if (!list) return [route];
+      return list.map(({ id, pattern }) => ({ ...route, id, name: `${route.name} ${pattern.stops.at(-1)}` }));
+    }),
+  }));
+  return { lines: splitLines, routes: allRoutes, branches };
+}
 
 export type TripData = {
   trips: Trip[];
@@ -45,45 +90,63 @@ export function groupTrips(days: DaySummary[], ref: ReferenceData): TripData {
       const directions = ref.routes.get(routeId);
       if (!directions) continue; // e.g. the Mattapan trolley
 
-      const stops: Stop[] = [];
-      for (const [stationId, [sum, count]] of Object.entries(stations)) {
-        const name = ref.stationNames.get(stationId);
-        if (name === undefined) {
-          unknownStations.add(stationId);
-          continue;
+      // A forking route (Red) gives one trip per branch, from the trains that ran out to that
+      // branch's end, so shared stations show each branch's own times.
+      const branches = ref.branches.get(routeId);
+      const variants = branches
+        ? branches.map(({ id, pattern }) => ({
+            id,
+            patterns: [pattern],
+            only: new Set(pattern.stops),
+            ...branchStats(day.branches?.[group], pattern.stops.at(-1), ref.stationNames),
+          }))
+        : [{ id: routeId, patterns: ref.patterns.get(routeId) ?? [], only: null, waits: stations, travels: day.travels?.[group] ?? {} }];
+
+      for (const variant of variants) {
+        const allStops: Stop[] = [];
+        for (const [stationId, [sum, count]] of Object.entries(variant.waits)) {
+          const name = ref.stationNames.get(stationId);
+          if (name === undefined) {
+            unknownStations.add(stationId);
+            continue;
+          }
+          if (variant.only && !variant.only.has(name)) continue;
+          allStops.push({ stop_name: name, avg_wait_time: Math.trunc(sum / count), avg_travel_time: null });
         }
-        stops.push({ stop_name: name, avg_wait_time: Math.trunc(sum / count), avg_travel_time: null });
+        if (allStops.length === 0) continue;
+
+        // Moving time between two stations, by name, so it can be matched to the stops in order.
+        const travelTimes = new Map<string, number>();
+        for (const [segment, [sum, count]] of Object.entries(variant.travels)) {
+          const [from, to] = segment.split(">").map((id) => ref.stationNames.get(id));
+          if (from === undefined || to === undefined) continue;
+          travelTimes.set(`${from}>${to}`, Math.trunc(sum / count));
+        }
+
+        const stops = withTerminals(allStops, variant.patterns, directionId, travelTimes);
+
+        // Trip time: the average over the day's trips that ran a whole typical route, so every
+        // trip counted covers the same stops (a day with a shuttle bus replacing part of the line
+        // has none). The scheduled time is for the same trips.
+        const full = (day.runs?.[group] ?? []).filter(([from, to, count]) =>
+          ranWholeRoute(ref.stationNames.get(from), ref.stationNames.get(to), count, directionId, variant.patterns),
+        );
+
+        const startDate = day.date.replaceAll("-", "");
+        dates.add(startDate);
+        const variantDirections = ref.routes.get(variant.id) ?? directions;
+        trips.push({
+          route_id: variant.id,
+          route_name: variantDirections.destinations[directionId],
+          direction_id: directionId,
+          direction: variantDirections.names[directionId],
+          start_date: startDate,
+          total_trip_time: mean(full.map((run) => run[3])),
+          scheduled_trip_time: mean(full.flatMap((run) => (run[4] === null ? [] : [run[4]]))),
+          trip_count: full.length,
+          stops: withTravelTimes(sortStops(stops, variant.patterns, directionId), travelTimes),
+        });
       }
-      if (stops.length === 0) continue;
-
-      // Moving time between two stations, by name, so it can be matched to the stops in order.
-      const travelTimes = new Map<string, number>();
-      for (const [segment, [sum, count]] of Object.entries(day.travels?.[group] ?? {})) {
-        const [from, to] = segment.split(">").map((id) => ref.stationNames.get(id));
-        if (from === undefined || to === undefined) continue;
-        travelTimes.set(`${from}>${to}`, Math.trunc(sum / count));
-      }
-
-      // Trip time: the average over the day's trips that ran a whole typical route, so every
-      // trip counted covers the same stops (a day with a shuttle bus replacing part of the line
-      // has none). The scheduled time is for the same trips.
-      const full = (day.runs?.[group] ?? []).filter(([from, to, count]) =>
-        ranWholeRoute(ref.stationNames.get(from), ref.stationNames.get(to), count, directionId, ref.patterns.get(routeId)),
-      );
-
-      const startDate = day.date.replaceAll("-", "");
-      dates.add(startDate);
-      trips.push({
-        route_id: routeId,
-        route_name: directions.destinations[directionId],
-        direction_id: directionId,
-        direction: directions.names[directionId],
-        start_date: startDate,
-        total_trip_time: mean(full.map((run) => run[3])),
-        scheduled_trip_time: mean(full.flatMap((run) => (run[4] === null ? [] : [run[4]]))),
-        trip_count: full.length,
-        stops: withTravelTimes(sortStops(stops, ref.patterns.get(routeId) ?? [], directionId), travelTimes),
-      });
     }
   }
 
@@ -99,6 +162,61 @@ export function groupTrips(days: DaySummary[], ref: ReferenceData): TripData {
       compare(a.start_date, b.start_date),
   );
   return { trips, dates: [...dates].sort() };
+}
+
+/**
+ * Adds the first and last stations of the route's typical patterns, which the waits leave out:
+ * the performance data records no time stood at a trip's first or last stop, so those stations
+ * never appear in it. Only where trains ran to or from them that day (a shuttle bus replacing
+ * the end of the line means none did). Their time stood stays 0; the charts show none for the ends.
+ */
+export function withTerminals(
+  stops: Stop[],
+  patterns: RoutePattern[],
+  directionId: number,
+  travelTimes: Map<string, number>,
+): Stop[] {
+  const names = new Set(stops.map((s) => s.stop_name));
+  const ran = (name: string) =>
+    [...travelTimes.keys()].some((segment) => segment.startsWith(`${name}>`) || segment.endsWith(`>${name}`));
+  const added: Stop[] = [];
+  for (const pattern of patterns.filter((p) => p.typicality === 1)) {
+    const ordered = directionId > 0 ? pattern.stops.toReversed() : pattern.stops;
+    for (const name of [ordered[0], ordered.at(-1)]) {
+      if (name === undefined || names.has(name) || !ran(name)) continue;
+      names.add(name);
+      added.push({ stop_name: name, avg_wait_time: 0, avg_travel_time: null });
+    }
+  }
+  return [...stops, ...added];
+}
+
+type Counts = Record<string, [number, number]>;
+
+/**
+ * The waits and travels of the trains that ran out to the station named `end`, summed over the
+ * station IDs with that name.
+ */
+function branchStats(
+  byTerminal: NonNullable<DaySummary["branches"]>[string] | undefined,
+  end: string | undefined,
+  stationNames: Map<string, string>,
+): { waits: Counts; travels: Counts } {
+  const waits: Counts = {};
+  const travels: Counts = {};
+  const add = (into: Counts, from: Counts) => {
+    for (const [key, [sum, count]] of Object.entries(from)) {
+      const entry = (into[key] ??= [0, 0]);
+      entry[0] += sum;
+      entry[1] += count;
+    }
+  };
+  for (const [terminal, stats] of Object.entries(byTerminal ?? {})) {
+    if (stationNames.get(terminal) !== end) continue;
+    add(waits, stats.waits);
+    add(travels, stats.travels);
+  }
+  return { waits, travels };
 }
 
 /**

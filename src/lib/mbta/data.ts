@@ -6,7 +6,7 @@ import { cacheLife } from "next/cache";
 
 import type { Line } from "@/lib/types";
 import { fetchRoutePatterns, fetchStationNames, fetchSubwayLines } from "./api";
-import { groupTrips, type DaySummary, type TripData } from "./trips";
+import { groupTrips, splitBranches, type DaySummary, type TripData } from "./trips";
 
 /** One summary per day of the last three months, written by scripts/fetch-lamp.mjs. */
 const LAMP_DIR = path.join(process.cwd(), ".cache", "lamp");
@@ -23,12 +23,14 @@ export async function getTripData(): Promise<TripData & { lines: Line[] }> {
   "use cache";
   cacheLife("max");
 
-  const [days, { lines, routes }] = await Promise.all([readDays(), fetchSubwayLines()]);
+  const [days, subway] = await Promise.all([readDays(), fetchSubwayLines()]);
   const [stationNames, patterns] = await Promise.all([
-    fetchStationNames([...routes.keys()]),
-    fetchRoutePatterns([...routes.keys()]),
+    fetchStationNames([...subway.routes.keys()]),
+    fetchRoutePatterns([...subway.routes.keys()]),
   ]);
-  return { ...groupTrips(days, { routes, stationNames, patterns }), lines };
+  // Red is split into its Ashmont and Braintree branches.
+  const { lines, routes, branches } = splitBranches(subway.lines, subway.routes, patterns);
+  return { ...groupTrips(days, { routes, stationNames, patterns, branches }), lines };
 }
 
 async function readDays(): Promise<DaySummary[]> {

@@ -22,8 +22,9 @@ type VisualizationProps = {
 export default async function Visualization({ routeId, directionId, date }: VisualizationProps) {
   const { trips, dates, lines } = await getTripData();
 
-  // The most recent Red Line day (southbound), unless the page names a route, direction and date.
-  const defaultTrip: Trip = trips.findLast((t) => t.route_id === "Red" && t.direction_id === 0) ?? trips.at(-1)!;
+  // The most recent Red Line day (southbound, Ashmont branch), unless the page names a route, direction and date.
+  const defaultTrip: Trip =
+    trips.findLast((t) => t.route_id === "Red-Ashmont" && t.direction_id === 0) ?? trips.at(-1)!;
   const select =
     trips.find(
       (t) =>

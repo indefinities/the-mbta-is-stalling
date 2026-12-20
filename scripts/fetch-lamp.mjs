@@ -23,7 +23,7 @@ const MAX_DWELL_SECONDS = 15 * 60;
 const MAX_TRAVEL_SECONDS = 30 * 60;
 const CONCURRENCY = 6;
 /** Bump when the summaries' shape changes, to rebuild the cached ones. */
-const FORMAT = 2;
+const FORMAT = 3;
 
 const pad = (n) => String(n).padStart(2, "0");
 const iso = (d) => `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
@@ -67,7 +67,9 @@ const num = (v) => (v == null ? null : Number(v));
  *  - travels: seconds spent moving from one station to the next, keyed "from>to" by
  *    parent_station, as [total, count];
  *  - runs: each trip as [first station, last station, stops, seconds from leaving the first
- *    station to reaching the last, scheduled seconds for the same stretch or null].
+ *    station to reaching the last, scheduled seconds for the same stretch or null];
+ *  - branches: waits and travels again, per terminal station (the end of the line the trip
+ *    runs out to), so a forking line's branches can be told apart.
  * Trips that carry no passengers (NONREV) are left out.
  */
 function summarize(rows) {
@@ -83,16 +85,23 @@ function summarize(rows) {
   const waits = {};
   const travels = {};
   const runs = {};
+  const branches = {};
   for (const trip of trips.values()) {
     trip.sort((a, b) => a.stop_sequence - b.stop_sequence);
     const group = `${trip[0].route_id}|${trip[0].direction_id ? 1 : 0}`;
+    // The end of the line the trip runs out to (its last station going out, its first coming
+    // back), which tells the Red Line's Ashmont and Braintree trains apart.
+    const terminal = (trip[0].direction_id ? trip[0] : trip.at(-1)).parent_station;
+    const branch = (((branches[group] ??= {})[terminal] ??= { waits: {}, travels: {} }));
 
     for (const row of trip) {
       const dwell = num(row.dwell_time_seconds);
       if (dwell === null || dwell < 0 || dwell > MAX_DWELL_SECONDS) continue;
-      const station = ((waits[group] ??= {})[row.parent_station] ??= [0, 0]);
-      station[0] += dwell;
-      station[1] += 1;
+      for (const target of [(waits[group] ??= {}), (branch.waits)]) {
+        const station = (target[row.parent_station] ??= [0, 0]);
+        station[0] += dwell;
+        station[1] += 1;
+      }
     }
 
     // Moving time into each station: move_timestamp is when the train set off toward that
@@ -105,9 +114,11 @@ function summarize(rows) {
       const time = arrived - started;
       if (time <= 0 || time > MAX_TRAVEL_SECONDS) continue;
       const key = `${trip[i - 1].parent_station}>${trip[i].parent_station}`;
-      const segment = ((travels[group] ??= {})[key] ??= [0, 0]);
-      segment[0] += time;
-      segment[1] += 1;
+      for (const target of [(travels[group] ??= {}), branch.travels]) {
+        const segment = (target[key] ??= [0, 0]);
+        segment[0] += time;
+        segment[1] += 1;
+      }
     }
 
     // The trip starts when the train leaves its first station, which is when it began moving
@@ -130,7 +141,7 @@ function summarize(rows) {
       scheduled !== null && scheduled > 0 ? scheduled : null,
     ]);
   }
-  return { waits, travels, runs };
+  return { waits, travels, runs, branches };
 }
 
 async function download(date) {
