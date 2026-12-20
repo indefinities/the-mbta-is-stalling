@@ -1,0 +1,10 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "schedules": {
+    "daily-rebuild": {
+      "schedule": "0 10 * * *",
+      "path": "/api/rebuild",
+      "requestMethod": "GET"
+    }
+  }
+}
